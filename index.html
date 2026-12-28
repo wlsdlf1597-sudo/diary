@@ -141,6 +141,8 @@ nav .ic{width:24px;height:24px}
 li.none{color:var(--soft)}
 li.ev::before{content:"";width:10px;height:10px;flex:none;background:#f0dc97}
 li.ev small{text-align:right}
+#status{display:none}
+#backup:not([hidden])~#status{display:block}
 </style>
 </head>
 <body>
@@ -228,7 +230,7 @@ li.ev small{text-align:right}
 </details>
 <h3 id="noteTitle">연습 기록</h3><ul id="notes"></ul>
 </section>
-<div style="display:flex;justify-content:center;gap:8px">
+<div id="backup" hidden style="display:flex;justify-content:center;gap:8px">
 <button type="button" id="exp">백업 저장</button><button type="button" id="imp">백업 불러오기</button><input type="file" id="impFile" accept=".json" hidden></div>
 <p id="status">불러오는 중…</p>
 </main>
@@ -517,6 +519,7 @@ $('impFile').onchange=async()=>{
   }catch(e){say('다이어리 백업 파일이 아니에요')}
   $('impFile').value='';
 };
+$('title').onclick=()=>$('backup').hidden=!$('backup').hidden;
 const three=document.querySelectorAll('.three button');
 three.forEach(b=>b.onclick=()=>{
   const close=$('addBox').open&&!editing&&kind()===b.dataset.k;
