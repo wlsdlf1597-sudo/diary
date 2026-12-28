@@ -143,6 +143,8 @@ li.ev::before{content:"";width:10px;height:10px;flex:none;background:#f0dc97}
 li.ev small{text-align:right}
 #status{display:none}
 #backup:not([hidden])~#status{display:block}
+#syncForm input{width:100%;flex:none;border:1px solid var(--line)}
+#syncForm button{flex:1 1 100%}
 </style>
 </head>
 <body>
@@ -231,10 +233,18 @@ li.ev small{text-align:right}
 <h3 id="noteTitle">연습 기록</h3><ul id="notes"></ul>
 </section>
 <div id="backup" hidden style="display:flex;justify-content:center;gap:8px">
-<button type="button" id="exp">백업 저장</button><button type="button" id="imp">백업 불러오기</button><input type="file" id="impFile" accept=".json" hidden></div>
+<button type="button" id="syncBtn">위젯 연결</button><button type="button" id="exp">백업 저장</button><button type="button" id="imp">백업 불러오기</button><input type="file" id="impFile" accept=".json" hidden></div>
 <p id="status">불러오는 중…</p>
 </main>
 <dialog id="ask" aria-labelledby="askText"><p id="askText"></p><div><button type="button" id="no" autofocus>취소</button><button type="button" id="yes">삭제</button></div></dialog>
+<dialog id="syncBox"><form id="syncForm">
+<input id="sUrl" type="url" placeholder="Project URL" aria-label="Project URL" required>
+<input id="sKey" placeholder="Publishable key" aria-label="Publishable key" autocapitalize="off" autocorrect="off" required>
+<input id="sMail" type="email" placeholder="이메일" aria-label="이메일" required>
+<input id="sPass" type="password" placeholder="비밀번호" aria-label="비밀번호" required>
+<p id="sMsg" role="status"></p>
+<button>연결하기</button><button type="button" id="sClose">닫기</button>
+</form></dialog>
 <script>
 const $=id=>document.getElementById(id);
 const pad=n=>String(n).padStart(2,'0');
@@ -254,6 +264,7 @@ const queue={};
 function write(id,data){
   if(data) items[id]=data; else delete items[id];
   render();
+  if(!col)syncMark(id);
   if(!col){backup();say('이 브라우저에만 저장돼요');return Promise.resolve(true)}
   const run=()=>(data?col.doc(id).set(data):col.doc(id).delete()).then(()=>{say('저장됐어요');return true},()=>{say('저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.');return false});
   return queue[id]=(queue[id]||Promise.resolve()).then(run);
@@ -515,7 +526,7 @@ $('impFile').onchange=async()=>{
   try{
     const data=JSON.parse(await f.text());
     if(!data||Array.isArray(data)||!Object.values(data).every(v=>v&&typeof v.kind==='string'))throw 0;
-    items={...items,...data};backup();render();say('백업을 불러왔어요');
+    items={...items,...data};Object.keys(data).forEach(syncMark);backup();render();say('백업을 불러왔어요');
   }catch(e){say('다이어리 백업 파일이 아니에요')}
   $('impFile').value='';
 };
@@ -530,6 +541,66 @@ three.forEach(b=>b.onclick=()=>{
 $('addBox').addEventListener('toggle',()=>three.forEach(b=>b.setAttribute('aria-pressed',$('addBox').open&&kind()===b.dataset.k)));
 document.querySelectorAll('[name=type]').forEach(r=>r.addEventListener('change',()=>three.forEach(b=>b.setAttribute('aria-pressed',kind()===b.dataset.k))));
 three.forEach(b=>b.addEventListener('click',()=>three.forEach(x=>x.setAttribute('aria-pressed',$('addBox').open&&x===b))));
+/* ---- 동기화 (Supabase) ---- */
+const getJ=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const putJ=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let cfg=getJ('sync',null), pending=getJ('pending',{}), syncing=null, again=false, timer=null;
+function syncMark(id){
+  pending[id]=(pending[id]||0)+1;putJ('pending',pending);
+  if(cfg){clearTimeout(timer);timer=setTimeout(syncNow,800)}
+}
+async function call(path,opt={},retry=true){
+  const r=await fetch(cfg.url+path,{...opt,headers:{apikey:cfg.key,'Content-Type':'application/json',...(cfg.access?{Authorization:'Bearer '+cfg.access}:{}),...opt.headers}});
+  if(r.status===401&&retry&&cfg.refresh){await token('refresh_token',{refresh_token:cfg.refresh});return call(path,opt,false)}
+  if(!r.ok)throw new Error(r.status);
+  const t=await r.text();return t?JSON.parse(t):null;
+}
+async function token(type,body){
+  delete cfg.access;
+  const d=await call('/auth/v1/token?grant_type='+type,{method:'POST',body:JSON.stringify(body)},false);
+  cfg.access=d.access_token;cfg.refresh=d.refresh_token;putJ('sync',cfg);
+}
+async function pull(){
+  let all=[];
+  for(let o=0;;o+=1000){const p=await call('/rest/v1/diary_items?select=id,data&order=id&limit=1000&offset='+o);all=all.concat(p);if(p.length<1000)return all}
+}
+async function push(){
+  const sent={...pending}, rows=Object.keys(sent).map(id=>({id,data:items[id]||null,updated_at:new Date().toISOString()}));
+  if(!rows.length)return;
+  await call('/rest/v1/diary_items?on_conflict=user_id,id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(rows)});
+  Object.keys(sent).forEach(id=>{if(pending[id]===sent[id])delete pending[id]});putJ('pending',pending);
+}
+function syncNow(){
+  if(!cfg)return Promise.resolve(false);
+  if(syncing){again=true;return syncing}
+  syncing=(async()=>{
+    try{
+      do{
+        again=false;await push();
+        const rows=await pull();
+        rows.forEach(r=>{if(pending[r.id])return;if(r.data)items[r.id]=r.data;else delete items[r.id]});
+      }while(again);
+      backup();render();say('동기화됐어요');return true;
+    }catch(e){say('동기화하지 못했어요. 기록은 이 휴대폰에 남아 있어요.');return false}
+    finally{syncing=null}
+  })();
+  return syncing;
+}
+async function connect(url,key,email,password){
+  cfg={url:url.trim().replace(/\/(rest\/v1)?\/?$/,''),key:key.trim()};
+  try{
+    await token('password',{email:email.trim(),password});
+    const have=new Set((await pull()).map(r=>r.id));
+    Object.keys(items).forEach(id=>{if(!have.has(id))pending[id]=1});putJ('pending',pending);
+    return await syncNow();
+  }catch(e){cfg=null;try{localStorage.removeItem('sync')}catch(x){}return false}
+}
+$('syncBtn').onclick=()=>{$('sMsg').textContent=cfg?'이미 연결돼 있어요':'';$('syncBox').showModal()};
+$('sClose').onclick=()=>$('syncBox').close();
+$('syncForm').onsubmit=async e=>{e.preventDefault();if(!ready)return;$('sMsg').textContent='연결하는 중…';
+  const ok=await connect($('sUrl').value,$('sKey').value,$('sMail').value,$('sPass').value);
+  $('sPass').value='';$('sMsg').textContent=ok?'연결됐어요':'연결하지 못했어요. 입력한 값을 확인해 주세요.';};
+document.addEventListener('visibilitychange',()=>{if(ready&&!col)syncNow()});
 function open_(msg){ready=true;document.querySelectorAll('button:disabled').forEach(b=>b.disabled=false);say(msg);render()}
 (async()=>{
   const db=window.claude?await claude.use('db'):null;
@@ -537,7 +608,7 @@ function open_(msg){ready=true;document.querySelectorAll('button:disabled').forE
   const uid=user?await user.id():null;
   if(!uid){
     try{items=JSON.parse(localStorage.getItem('haru'))||{}}catch(e){}
-    open_('이 브라우저에만 저장돼요');return;
+    open_('이 브라우저에만 저장돼요');syncNow();return;
   }
   col=db.collection('data/users/'+uid);
   const timer=setTimeout(()=>say('불러오기가 늦어지고 있어요. 연결을 확인해 주세요.'),10000);
