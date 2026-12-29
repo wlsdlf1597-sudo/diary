@@ -228,6 +228,7 @@ li.open button{display:block}
 </div>
 <div class="group">
 <div class="line" id="dateRow" hidden><b>날짜</b><input id="eDate" type="date" aria-label="날짜"></div>
+<div class="line" id="untilRow"><b style="width:auto">끝나는 날</b><input id="until" type="date" aria-label="끝나는 날"></div>
 <div class="line" id="timeRow"><b>시간</b><span class="range"><input id="time" type="time" aria-label="시작 시간">~<input id="end" type="time" aria-label="종료 시간"></span><label class="all">하루 종일<input id="allDay" type="checkbox" role="switch"></label></div>
 <div class="line" id="repeatRow"><b>반복</b><select id="repeat" aria-label="반복"><option value="">안 함</option><option value="day">매일</option><option value="week">매주</option><option value="month">매월</option><option value="year">매년</option></select></div>
 <div class="line"><b>내용</b><input id="name" placeholder="내용을 적어 주세요" required></div>
@@ -347,12 +348,14 @@ function row(id,it,label,sub,checked,toggle,ym){
 const list=k=>Object.entries(items).filter(([,v])=>v.kind===k);
 const months=v=>[].concat(v.paid||[]);
 const won=n=>n.toLocaleString('ko-KR')+'원';
-const todoRow=([id,v])=>{const k=sel;return row(id,v,(v.allDay?'하루 종일 · ':v.time?v.time+(v.end?'~'+v.end:'')+' ':'')+v.title,v.repeat?rep[v.repeat]+' 반복':'',v.kind==='todo'&&isDone(v,k),
+const todoRow=([id,v])=>{const k=sel;return row(id,v,(v.allDay?'하루 종일 · ':v.time?v.time+(v.end?'~'+v.end:'')+' ':'')+v.title,v.repeat?rep[v.repeat]+' 반복':span(v),v.kind==='todo'&&isDone(v,k),
   x=>v.repeat?{...v,doneDates:x?[...(v.doneDates||[]),k]:(v.doneDates||[]).filter(p=>p!==k)}:{...v,done:x})};
 const payRow=m=>([id,v])=>row(id,v,v.title,'매달 '+v.day+'일, '+won(v.amount),months(v).includes(m),x=>({...v,paid:x?[...months(v),m]:months(v).filter(p=>p!==m)}),m);
+const md=k=>Number(k.slice(5,7))+'/'+Number(k.slice(8));
+const span=v=>v.until?md(v.date)+' ~ '+md(v.until):'';
 const rep={day:'매일',week:'매주',month:'매월',year:'매년'};
 function occurs(v,d){
-  const k=key(d);if(!v.date)return false;if(!v.repeat)return v.date===k;if(k<v.date)return false;
+  const k=key(d);if(!v.date)return false;if(!v.repeat)return v.date<=k&&k<=(v.until||v.date);if(k<v.date)return false;
   const [y,m,day]=v.date.split('-').map(Number), last=new Date(d.getFullYear(),d.getMonth()+1,0).getDate(), same=Math.min(day,last)===d.getDate();
   if(v.repeat==='day')return true;
   if(v.repeat==='week')return new Date(y,m-1,day).getDay()===d.getDay();
@@ -466,10 +469,10 @@ function renderHome(){
   const next=[];
   const hm=v=>v.time?v.time+(v.end?'~'+v.end:''):v.allDay?'하루 종일':'';
   fill('hNow',t.events.map(([,v])=>{const li=document.createElement('li');li.className='ev';if(v.color)li.style.setProperty('--c',v.color);
-    li.append(Object.assign(document.createElement('span'),{textContent:v.title}),Object.assign(document.createElement('small'),{textContent:hm(v)}));return li}),HOL[tk]?HOL[tk]+' · 오늘 일정은 없어요.':'오늘 일정이 없어요.');
+    li.append(Object.assign(document.createElement('span'),{textContent:v.title}),Object.assign(document.createElement('small'),{textContent:span(v)||hm(v)}));return li}),HOL[tk]?HOL[tk]+' · 오늘 일정은 없어요.':'오늘 일정이 없어요.');
   for(let i=1;i<30&&next.length<6;i++){const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()+i);
-    onDay(d).events.forEach(([,v])=>{if(next.length>=6)return;const li=document.createElement('li');li.className='ev';if(v.color)li.style.setProperty('--c',v.color);
-      li.append(Object.assign(document.createElement('span'),{textContent:v.title}),Object.assign(document.createElement('small'),{textContent:(d.getMonth()+1)+'월 '+d.getDate()+'일'+(v.time?' '+v.time+(v.end?'~'+v.end:''):'')}));next.push(li)})}
+    onDay(d).events.forEach(([,v])=>{if(next.length>=6||(v.until&&v.date<key(d)))return;const li=document.createElement('li');li.className='ev';if(v.color)li.style.setProperty('--c',v.color);
+      li.append(Object.assign(document.createElement('span'),{textContent:v.title}),Object.assign(document.createElement('small'),{textContent:span(v)||(d.getMonth()+1)+'월 '+d.getDate()+'일'+(v.time?' '+v.time+(v.end?'~'+v.end:''):'')}));next.push(li)})}
   fill('hNext',next,'30일 안에 일정이 없어요.');
 }
 function choose(k){
@@ -511,9 +514,9 @@ let editing=null, editYm='';
 const btn=id=>$(id).querySelector('button:not([type=button])')||$(id).querySelector('form>button');
 const labels={addForm:'추가하기',bookForm:'기록하기',hwForm:'숙제 추가',drumForm:'연습 기록하기'};
 function clearForm(id){
-  const ids={addForm:['name','amount','time','end','repeat'],bookForm:['bName','bAmount'],hwForm:['hwName','hwDue'],drumForm:['dName','dBpm','dMin','dMemo']}[id];
+  const ids={addForm:['name','amount','time','end','repeat','until'],bookForm:['bName','bAmount'],hwForm:['hwName','hwDue'],drumForm:['dName','dBpm','dMin','dMemo']}[id];
   ids.forEach(i=>$(i).value='');
-  if(id==='addForm'){$('allDay').checked=false;$('time').disabled=$('end').disabled=false;$('dateRow').hidden=true;document.querySelector('[name=color][value=""]').checked=true;document.querySelector('[name=type][value=pay]').disabled=false}
+  if(id==='addForm'){$('allDay').checked=false;$('time').disabled=$('end').disabled=false;$('dateRow').hidden=true;$('untilRow').hidden=false;document.querySelector('[name=color][value=""]').checked=true;document.querySelector('[name=type][value=pay]').disabled=false}
   if(id==='bookForm')$('bCat').hidden=$('bType').value!=='out';
   if(id==='bookForm')[...$('bType').options].forEach(o=>o.disabled=false);
   btn(id).textContent=labels[id];
@@ -531,7 +534,7 @@ function startEdit(id,ym){
   if(form==='addForm'){
     const r=document.querySelector('[name=type][value='+v.kind+']');r.checked=true;r.onchange();
     document.querySelector('[name=type][value=pay]').disabled=true;
-    $('dateRow').hidden=false;$('eDate').value=v.date||sel;$('name').value=v.title;$('repeat').value=v.repeat||'';
+    $('dateRow').hidden=false;$('eDate').value=v.date||sel;$('name').value=v.title;$('repeat').value=v.repeat||'';$('until').value=v.until||'';$('untilRow').hidden=!!v.repeat;
     $('time').value=v.time||'';$('end').value=v.end||'';$('allDay').checked=!!v.allDay;$('time').disabled=$('end').disabled=!!v.allDay;
     (document.querySelector('[name=color][value="'+(v.color||'')+'"]')||{}).checked=true;
   }else if(form==='bookForm'){
@@ -578,18 +581,22 @@ document.addEventListener('click',e=>{
   },{passive:true});
 });
 const kind=()=>document.querySelector('[name=type]:checked').value;
-document.querySelectorAll('[name=type]').forEach(r=>r.onchange=()=>{const p=kind()==='pay';$('amountRow').hidden=!p;$('amount').required=p;$('timeRow').hidden=p;$('repeatRow').hidden=p;$('colorRow').hidden=p});
+document.querySelectorAll('[name=type]').forEach(r=>r.onchange=()=>{const p=kind()==='pay';$('amountRow').hidden=!p;$('amount').required=p;$('timeRow').hidden=p;$('repeatRow').hidden=p;$('colorRow').hidden=p;$('untilRow').hidden=p||!!$('repeat').value});
+$('repeat').onchange=()=>{$('untilRow').hidden=!!$('repeat').value;if($('repeat').value)$('until').value=''};
 $('allDay').onchange=()=>{['time','end'].forEach(i=>{$(i).disabled=$('allDay').checked;if($('allDay').checked)$(i).value=''})};
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 $('addForm').onsubmit=e=>{e.preventDefault();if(!ready)return;
   const title=$('name').value.trim();if(!title)return;
   const a=$('time').value,z=$('end').value;
-  if(kind()!=='pay'&&z&&(!a||z<=a)){say('종료 시간은 시작 시간보다 늦게 적어 주세요');return}
   const old=editing&&items[editing];
+  const start=old?$('eDate').value||sel:sel, last=$('repeat').value?'':$('until').value;
+  if(kind()!=='pay'&&last&&last<start){alert('끝나는 날은 시작하는 날보다 빠를 수 없어요');return}
+  const until=last>start?last:'';
+  if(kind()!=='pay'&&z&&(!a||(z<=a&&!until))){alert('종료 시간은 시작 시간보다 늦게 적어 주세요');return}
   if(kind()==='pay')write(newId(),{kind:'pay',title,amount:Number($('amount').value),day:Number(sel.slice(8)),paid:[],from:sel.slice(0,7)});
   else{
     const date=old?$('eDate').value||sel:sel;
-    write(editing||newId(),{done:false,at:Date.now(),...old,kind:kind(),title,date,time:a,end:z,allDay:$('allDay').checked,repeat:$('repeat').value,color:document.querySelector('[name=color]:checked').value});
+    write(editing||newId(),{done:false,at:Date.now(),...old,kind:kind(),title,date,until,time:a,end:z,allDay:$('allDay').checked,repeat:$('repeat').value,color:document.querySelector('[name=color]:checked').value});
     if(old){sel=date;view=new Date(+date.slice(0,4),+date.slice(5,7)-1,1);render()}
   }
   done('addForm');
