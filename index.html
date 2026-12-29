@@ -94,7 +94,7 @@ dialog{border:0;border-radius:18px;background:var(--pop);color:var(--ink);width:
 dialog::backdrop{background:rgba(8,9,20,.45);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
 dialog div{display:flex;gap:8px}
 dialog button{flex:1;background:var(--fill);color:var(--ink)}
-#yes{background:var(--red);color:#fff}
+#yes{background:var(--red);color:#fff} #one{color:var(--red)}
 .line>select{flex:1;padding:8px 0;-webkit-backdrop-filter:none;backdrop-filter:none;background:transparent}
 .line option{background:var(--pop);color:var(--ink)}
 #drumForm{margin-top:12px}
@@ -355,7 +355,7 @@ nav{background:color-mix(in srgb,var(--bg) 72%,transparent);-webkit-backdrop-fil
 <button type="button" id="syncBtn">위젯 연결</button><button type="button" id="exp">백업 저장</button><button type="button" id="imp">백업 불러오기</button><input type="file" id="impFile" accept=".json" hidden></div>
 <p id="status">불러오는 중…</p>
 </main>
-<dialog id="ask" aria-labelledby="askText"><p id="askText"></p><div><button type="button" id="no" autofocus>취소</button><button type="button" id="yes">삭제</button></div></dialog>
+<dialog id="ask" aria-labelledby="askText"><p id="askText"></p><div><button type="button" id="no" autofocus>취소</button><button type="button" id="one" hidden>이 날짜만</button><button type="button" id="yes">삭제</button></div></dialog>
 <dialog id="syncBox"><form id="syncForm">
 <input id="sUrl" type="url" placeholder="Project URL" aria-label="Project URL" required>
 <input id="sKey" placeholder="Publishable key" aria-label="Publishable key" autocapitalize="off" autocorrect="off" required>
@@ -403,7 +403,12 @@ function row(id,it,label,sub,checked,toggle,ym){
   const d=document.createElement('button');d.textContent='삭제';
   d.onclick=()=>{
     const keep=it.kind==='pay'&&ym>(it.from||'2026-12');
-    $('askText').textContent=it.kind==='pay'?'“'+label+'” 결제를 삭제할까요?'+(keep?' '+Number(ym.slice(5))+'월부터 지워지고 이전 기록은 남아요.':''):'“'+label+'” 항목을 삭제할까요?'+(it.repeat?' 반복되는 모든 날짜에서 지워져요.':'');
+    $('askText').textContent=it.kind==='pay'?'“'+label+'” 결제를 삭제할까요?'+(keep?' '+Number(ym.slice(5))+'월부터 지워지고 이전 기록은 남아요.':''):'“'+label+'” 항목을 삭제할까요?';
+    // 반복 일정은 누른 날짜 하나만 빼거나 전체를 지울 수 있다
+    const day=li.closest('#hToday')?key(new Date()):sel, rp=!!it.repeat&&it.kind!=='pay';
+    if(rp)$('askText').textContent='“'+label+'” 반복 항목이에요. '+md(day)+' 하루만 지울까요, 전체를 지울까요?';
+    $('one').hidden=!rp;$('yes').textContent=rp?'전체':'삭제';
+    $('one').onclick=()=>{$('ask').close();write(id,{...items[id],skip:[...(items[id].skip||[]),day]})};
     $('yes').onclick=()=>{$('ask').close();write(id,keep?{...items[id],to:prevYm(ym)}:null)};
     $('ask').showModal();
   };
@@ -421,7 +426,7 @@ const md=k=>Number(k.slice(5,7))+'/'+Number(k.slice(8));
 const span=v=>v.until?md(v.date)+(v.time?' '+v.time:'')+' ~ '+md(v.until)+(v.end?' '+v.end:''):'';
 const rep={day:'매일',week:'매주',month:'매월',year:'매년'};
 function occurs(v,d){
-  const k=key(d);if(!v.date)return false;if(!v.repeat)return v.date<=k&&k<=(v.until||v.date);if(k<v.date)return false;
+  const k=key(d);if(!v.date)return false;if(!v.repeat)return v.date<=k&&k<=(v.until||v.date);if(k<v.date||(v.skip||[]).includes(k))return false;
   const [y,m,day]=v.date.split('-').map(Number), last=new Date(d.getFullYear(),d.getMonth()+1,0).getDate(), same=Math.min(day,last)===d.getDate();
   if(v.repeat==='day')return true;
   if(v.repeat==='week')return new Date(y,m-1,day).getDay()===d.getDay();
