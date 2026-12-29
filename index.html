@@ -411,7 +411,7 @@ function row(id,it,label,sub,checked,toggle,ym){
 const list=k=>Object.entries(items).filter(([,v])=>v.kind===k);
 const months=v=>[].concat(v.paid||[]);
 const won=n=>n.toLocaleString('ko-KR')+'원';
-const todoRow=([id,v])=>{const k=sel;return row(id,v,(v.allDay?'하루 종일 · ':v.time&&!v.until?v.time+(v.end?'~'+v.end:'')+' ':'')+v.title,v.repeat?rep[v.repeat]+' 반복':span(v),v.kind==='todo'&&isDone(v,k),
+const todoRow=([id,v])=>{const k=sel;return row(id,v,(v.time&&!v.until?v.time+(v.end?'~'+v.end:'')+' ':'')+v.title,v.repeat?rep[v.repeat]+' 반복':span(v),v.kind==='todo'&&isDone(v,k),
   x=>v.repeat?{...v,doneDates:x?[...(v.doneDates||[]),k]:(v.doneDates||[]).filter(p=>p!==k)}:{...v,done:x})};
 const payRow=m=>([id,v])=>row(id,v,v.title,'매달 '+v.day+'일, '+won(v.amount),months(v).includes(m),x=>({...v,paid:x?[...months(v),m]:months(v).filter(p=>p!==m)}),m);
 const md=k=>Number(k.slice(5,7))+'/'+Number(k.slice(8));
@@ -562,7 +562,7 @@ function renderHome(){
   $('hMin').textContent=Math.floor(mins/60)+'시간 '+mins%60+'분';
   fill('hToday',t.todos.map(([id,v])=>row(id,v,v.title,'',isDone(v,tk),x=>v.repeat?{...v,doneDates:x?[...(v.doneDates||[]),tk]:(v.doneDates||[]).filter(p=>p!==tk)}:{...v,done:x})),'오늘 할 일이 없어요.');
   const next=[];
-  const hm=v=>v.time?v.time+(v.end?'~'+v.end:''):v.allDay?'하루 종일':'';
+  const hm=v=>v.time?v.time+(v.end?'~'+v.end:''):'';
   fill('hNow',t.events.map(([,v])=>{const li=document.createElement('li');li.className='ev';if(v.color)li.style.setProperty('--c',v.color);
     li.append(Object.assign(document.createElement('span'),{textContent:v.title}),Object.assign(document.createElement('small'),{textContent:span(v)||hm(v)}));return li}),HOL[tk]?HOL[tk]+' · 오늘 일정은 없어요.':'오늘 일정이 없어요.');
   for(let i=1;i<30&&next.length<6;i++){const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()+i);
