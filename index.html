@@ -253,6 +253,12 @@ nav{background:color-mix(in srgb,var(--bg) 72%,transparent);-webkit-backdrop-fil
 /* 다크에서 꺼진 스위치는 어둡게 */
 :root[data-theme="dark"] .all input:not(:checked){background:#3a3a40}
 @media (prefers-color-scheme:dark){:root:not([data-theme]) .all input:not(:checked){background:#3a3a40}}
+.chip.gap{visibility:hidden}
+.chip.span{overflow:visible;padding:0;border-radius:0;margin:0 -1px}
+.chip.span.start{margin-left:1px;border-radius:5px 0 0 5px}
+.chip.span.stop{margin-right:1px;border-radius:0 5px 5px 0}
+.chip.span.start.stop{border-radius:5px}
+.chip.span i{display:block;position:relative;z-index:1;font-style:normal;padding-left:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 </style>
 </head>
 <body>
@@ -432,18 +438,50 @@ function render(){
   const label=n=>((m+n+12)%12+1)+'월';
   [['prev','‹ '+label(-1)],['today',label(0)],['next',label(1)+' ›']].forEach(([i,t])=>{$(i).textContent=t;$('m'+i).textContent=$('d'+i).textContent=t});
   const cells=[...'일월화수목금토'].map(w=>Object.assign(document.createElement('div'),{textContent:w}));
+  // 이틀 이상 이어지는 일정은 주마다 같은 줄에 놓는다
+  const multi=[...list('event'),...list('todo')].map(x=>x[1]).filter(v=>v.until&&!v.repeat)
+    .sort((a,b)=>a.date.localeCompare(b.date)||b.until.localeCompare(a.until)||(a.time||'').localeCompare(b.time||''));
+  let lanes=[];
   for(let i=0;i<count;i++){
     const d=new Date(y,m,1-first+i), k=key(d), {events,todos,pays}=onDay(d);
+    if(i%7===0){
+      const we=key(new Date(y,m,1-first+i+6));lanes=[];
+      multi.filter(v=>v.date<=we&&v.until>=k).forEach(v=>{
+        const lane=lanes.find(l=>l[l.length-1].until<v.date);
+        if(lane)lane.push(v);else lanes.push([v]);
+      });
+    }
     const b=document.createElement('button');b.type='button';
     b.className=[d.getMonth()!==m?'other':'',d.getDay()%6===0?'weekend':'',k===key(now)?'today':''].join(' ');
     b.setAttribute('aria-pressed',k===sel);b.setAttribute('aria-label',k+(HOL[k]?' '+HOL[k]:''));
     if(HOL[k]||d.getDay()===0)b.classList.add('red');
     b.append(Object.assign(document.createElement('b'),{textContent:d.getDate()}));
-    const chips=[...(HOL[k]?[[HOL[k],'hol']]:[]),...events.map(([,v])=>[v.title,'event',v.color]),...todos.map(([,v])=>[v.title,isDone(v,k)?'done':'',v.color]),...pays.map(([,v])=>[v.title,'pay'+(months(v).includes(k.slice(0,7))?' done':'')])];
-    chips.slice(0,3).forEach(([t,c,color])=>{const chip=Object.assign(document.createElement('span'),{textContent:t,className:'chip '+c});
-      if(color){if(c==='event')chip.style.setProperty('--c',color);else chip.style.boxShadow='inset 3px 0 0 '+color}
-      b.append(chip)});
-    if(chips.length>3)b.append(Object.assign(document.createElement('small'),{textContent:'+'+(chips.length-3)}));
+    const one=x=>!(x[1].until&&!x[1].repeat);
+    const singles=[...(HOL[k]?[[HOL[k],'hol']]:[]),...events.filter(one).map(([,v])=>[v.title,'event',v.color]),...todos.filter(one).map(([,v])=>[v.title,isDone(v,k)?'done':'',v.color]),...pays.map(([,v])=>[v.title,'pay'+(months(v).includes(k.slice(0,7))?' done':'')])];
+    const slots=lanes.map(l=>l.find(v=>v.date<=k&&k<=v.until));
+    while(slots.length&&!slots[slots.length-1])slots.pop();
+    for(let n=0;n<slots.length;n++)if(!slots[n])slots[n]=singles.shift();
+    slots.push(...singles);
+    for(let n=0;n<Math.min(3,slots.length);n++){
+      const it=slots[n], chip=document.createElement('span');
+      if(!it){chip.className='chip gap';chip.textContent='\u00a0'}
+      else if(Array.isArray(it)){
+        const [t,c,color]=it;chip.className='chip '+c;chip.textContent=t;
+        if(color){if(c==='event')chip.style.setProperty('--c',color);else chip.style.boxShadow='inset 3px 0 0 '+color}
+      }else{
+        const c=it.kind==='event'?'event':it.done?'done':'';
+        chip.className='chip span '+c+(it.date===k?' start':'')+(it.until===k?' stop':'');
+        if(it.color){if(c==='event')chip.style.setProperty('--c',it.color);else if(it.date===k)chip.style.boxShadow='inset 3px 0 0 '+it.color}
+        // 제목은 그 주의 첫 칸에 한 번만 쓰고 이어지는 칸까지 넓힌다
+        if(it.date===k||i%7===0){
+          let days=1;while(i%7+days<7&&key(new Date(y,m,1-first+i+days))<=it.until)days++;
+          const text=Object.assign(document.createElement('i'),{textContent:it.title});text.style.width='calc('+days*100+'% - 4px)';chip.append(text);
+        }else chip.textContent='\u00a0';
+      }
+      b.append(chip);
+    }
+    const more=slots.slice(3).filter(Boolean).length;
+    if(more)b.append(Object.assign(document.createElement('small'),{textContent:'+'+more}));
     b.onclick=()=>choose(k);cells.push(b);
   }
   $('grid').replaceChildren(...cells);
